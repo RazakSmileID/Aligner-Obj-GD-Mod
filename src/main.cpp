@@ -2,12 +2,14 @@
 #include <Geode/modify/EditorUI.hpp>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <vector>
 
 using namespace geode::prelude;
 
 namespace {
     constexpr int TEXT_OBJECT_ID = 914;
+    constexpr float OPTION_SPACING = 36.f;
 
     enum class AlignMode {
         Left = 0,
@@ -45,18 +47,47 @@ namespace {
         }
         return icon;
     }
+
+    // baca susunan grid tombol di Edit tab (kolom & baris) dari posisi tombolnya
+    std::pair<int, int> detectGrid(CCArray* items) {
+        if (!items || items->count() == 0) return {0, 0};
+
+        auto first = static_cast<CCNode*>(items->objectAtIndex(0));
+        const auto firstPos = first->getPosition();
+
+        int cols = 0;
+        for (unsigned i = 0; i < items->count(); i++) {
+            auto node = static_cast<CCNode*>(items->objectAtIndex(i));
+            if (std::abs(node->getPositionY() - firstPos.y) < 0.5f) cols++;
+            else break;
+        }
+        cols = std::max(cols, 1);
+
+        unsigned perPage = items->count();
+        for (unsigned i = 1; i < items->count(); i++) {
+            auto node = static_cast<CCNode*>(items->objectAtIndex(i));
+            if (std::abs(node->getPositionX() - firstPos.x) < 0.5f &&
+                std::abs(node->getPositionY() - firstPos.y) < 0.5f) {
+                perPage = i;
+                break;
+            }
+        }
+
+        const int rows = std::max(1, static_cast<int>((perPage + cols - 1) / cols));
+        return {rows, cols};
+    }
 }
 
-class $modify(TextAlignEditorUI, EditorUI) {
-    bool init(LevelEditorLayer* lel) {
-        if (!EditorUI::init(lel)) return false;
+class $modify(ObjectAlignEditorUI, EditorUI) {
+    void createMoveMenu() {
+        EditorUI::createMoveMenu();
 
-        const float x = static_cast<float>(Mod::get()->getSettingValue<int64_t>("button-x"));
-        const float y = static_cast<float>(Mod::get()->getSettingValue<int64_t>("button-y"));
+        if (!m_editButtonBar || !m_editButtonBar->m_buttonArray) return;
 
+        // menu 3 opsi perataan (awalnya tersembunyi)
         auto menu = CCMenu::create();
         menu->setID("align-menu"_spr);
-        menu->setPosition({x, y});
+        menu->setVisible(false);
 
         const AlignMode modes[3] = {AlignMode::Left, AlignMode::Center, AlignMode::Right};
         for (int i = 0; i < 3; i++) {
@@ -66,25 +97,74 @@ class $modify(TextAlignEditorUI, EditorUI) {
             spr->setScale(0.8f);
 
             auto btn = CCMenuItemSpriteExtra::create(
-                spr, this, menu_selector(TextAlignEditorUI::onAlign)
+                spr, this, menu_selector(ObjectAlignEditorUI::onAlign)
             );
             btn->setTag(i);
-            btn->setPosition({0.f, -i * 32.f});
+            btn->setPosition({i * OPTION_SPACING + 16.f, 0.f});
             menu->addChild(btn);
         }
-
         this->addChild(menu, 100);
-        return true;
+
+        // tombol "Obj Aligner" di Edit tab
+        auto label = CCLabelBMFont::create("Obj\nAligner", "bigFont.fnt");
+        label->setAlignment(kCCTextAlignmentCenter);
+        label->setScale(0.24f);
+
+        auto sprite = EditorButtonSprite::create(
+            label, EditorBaseColor::Green, EditorBaseSize::Normal
+        );
+        auto button = CCMenuItemSpriteExtra::create(
+            sprite, this, menu_selector(ObjectAlignEditorUI::onToggleAlignMenu)
+        );
+        button->setID("align-button"_spr);
+
+        auto items = m_editButtonBar->m_buttonArray;
+        const auto [rows, cols] = detectGrid(items);
+
+        // taruh tepat di bawah tombol pertama (Edit Extras) = satu baris ke bawah
+        const unsigned index = std::min<unsigned>(cols > 0 ? cols : items->count(), items->count());
+        items->insertObject(button, index);
+
+        if (rows > 0 && cols > 0) {
+            m_editButtonBar->reloadItems(rows, cols);
+        }
     }
 
     void showUI(bool show) {
         EditorUI::showUI(show);
-        if (auto menu = this->getChildByID("align-menu"_spr)) {
-            menu->setVisible(show);
+        if (!show) {
+            if (auto menu = this->getChildByID("align-menu"_spr)) {
+                menu->setVisible(false);
+            }
         }
     }
 
+    void onToggleAlignMenu(CCObject* sender) {
+        auto menu = this->getChildByID("align-menu"_spr);
+        if (!menu) return;
+
+        if (menu->isVisible()) {
+            menu->setVisible(false);
+            return;
+        }
+
+        // munculkan opsi di sebelah kiri tombol (kalau tidak muat, di sebelah kanan)
+        auto node = static_cast<CCNode*>(sender);
+        const auto world = node->getParent()->convertToWorldSpace(node->getPosition());
+        const auto local = this->convertToNodeSpace(world);
+
+        float x = local.x - 3 * OPTION_SPACING - 24.f;
+        if (x < 10.f) x = local.x + 30.f;
+
+        menu->setPosition({x, local.y});
+        menu->setVisible(true);
+    }
+
     void onAlign(CCObject* sender) {
+        if (auto menu = this->getChildByID("align-menu"_spr)) {
+            menu->setVisible(false);
+        }
+
         const auto mode = static_cast<AlignMode>(sender->getTag());
         const bool allowAll = Mod::get()->getSettingValue<bool>("allow-all-objects");
 
@@ -113,7 +193,7 @@ class $modify(TextAlignEditorUI, EditorUI) {
         }
         const float center = (minLeft + maxRight) / 2.f;
 
-        // simpan state untuk undo (Ctrl+Z / tombol undo)
+        // simpan state untuk undo
         this->createUndoObject(UndoCommand::Transform, false);
 
         for (auto obj : targets) {

@@ -47,43 +47,16 @@ namespace {
         }
         return icon;
     }
-
-    // baca susunan grid tombol di Edit tab (kolom & baris) dari posisi tombolnya
-    std::pair<int, int> detectGrid(CCArray* items) {
-        if (!items || items->count() == 0) return {0, 0};
-
-        auto first = static_cast<CCNode*>(items->objectAtIndex(0));
-        const auto firstPos = first->getPosition();
-
-        int cols = 0;
-        for (unsigned i = 0; i < items->count(); i++) {
-            auto node = static_cast<CCNode*>(items->objectAtIndex(i));
-            if (std::abs(node->getPositionY() - firstPos.y) < 0.5f) cols++;
-            else break;
-        }
-        cols = std::max(cols, 1);
-
-        unsigned perPage = items->count();
-        for (unsigned i = 1; i < items->count(); i++) {
-            auto node = static_cast<CCNode*>(items->objectAtIndex(i));
-            if (std::abs(node->getPositionX() - firstPos.x) < 0.5f &&
-                std::abs(node->getPositionY() - firstPos.y) < 0.5f) {
-                perPage = i;
-                break;
-            }
-        }
-
-        const int rows = std::max(1, static_cast<int>((perPage + cols - 1) / cols));
-        return {rows, cols};
-    }
 }
 
 class $modify(ObjectAlignEditorUI, EditorUI) {
-    void createMoveMenu() {
-        EditorUI::createMoveMenu();
+    bool init(LevelEditorLayer* lel) {
+        if (!EditorUI::init(lel)) return false;
+        this->setupAlignUI();
+        return true;
+    }
 
-        if (!m_editButtonBar || !m_editButtonBar->m_buttonArray) return;
-
+    void setupAlignUI() {
         // menu 3 opsi perataan (awalnya tersembunyi)
         auto menu = CCMenu::create();
         menu->setID("align-menu"_spr);
@@ -105,7 +78,19 @@ class $modify(ObjectAlignEditorUI, EditorUI) {
         }
         this->addChild(menu, 100);
 
-        // tombol "Obj Aligner" di Edit tab
+        // tombol "Obj Aligner": ditaruh satu kolom di kiri tombol Copy dan
+        // sebaris dengan Edit Special, yaitu tepat di bawah tombol Edit Extras
+        if (!m_copyBtn || !m_pasteBtn || !m_editSpecialBtn) return;
+
+        auto parent = m_copyBtn->getParent();
+        if (!parent) return;
+
+        const float pitchX = m_pasteBtn->getPositionX() - m_copyBtn->getPositionX();
+        const CCPoint pos = {
+            m_copyBtn->getPositionX() - pitchX,
+            m_editSpecialBtn->getPositionY()
+        };
+
         auto label = CCLabelBMFont::create("Obj\nAligner", "bigFont.fnt");
         label->setAlignment(kCCTextAlignmentCenter);
         label->setScale(0.24f);
@@ -113,21 +98,23 @@ class $modify(ObjectAlignEditorUI, EditorUI) {
         auto sprite = EditorButtonSprite::create(
             label, EditorBaseColor::Green, EditorBaseSize::Normal
         );
+
+        // samakan ukuran dengan tombol bawaan
+        const float target = m_copyBtn->getScaledContentSize().width;
+        if (target > 0.f && sprite->getContentSize().width > 0.f) {
+            sprite->setScale(target / sprite->getContentSize().width);
+        }
+
         auto button = CCMenuItemSpriteExtra::create(
             sprite, this, menu_selector(ObjectAlignEditorUI::onToggleAlignMenu)
         );
         button->setID("align-button"_spr);
+        button->setPosition(pos);
 
-        auto items = m_editButtonBar->m_buttonArray;
-        const auto [rows, cols] = detectGrid(items);
-
-        // taruh tepat di bawah tombol pertama (Edit Extras) = satu baris ke bawah
-        const unsigned index = std::min<unsigned>(cols > 0 ? cols : items->count(), items->count());
-        items->insertObject(button, index);
-
-        if (rows > 0 && cols > 0) {
-            m_editButtonBar->reloadItems(rows, cols);
-        }
+        auto buttonMenu = CCMenu::create();
+        buttonMenu->setPosition({0.f, 0.f});
+        buttonMenu->addChild(button);
+        parent->addChild(buttonMenu, 10);
     }
 
     void showUI(bool show) {

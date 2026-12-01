@@ -34,6 +34,7 @@ namespace {
 
         auto icon = CCNode::create();
         icon->setContentSize({fullWidth, 17.f});
+        icon->setAnchorPoint({0.5f, 0.5f}); // CCNode bawaan beranchor (0,0), bikin ikon geser ke kanan-atas
 
         for (int i = 0; i < 3; i++) {
             const float w = widths[i];
@@ -50,6 +51,13 @@ namespace {
 }
 
 class $modify(ObjectAlignEditorUI, EditorUI) {
+    struct Fields {
+        CCMenuItemSpriteExtra* m_alignButton = nullptr;
+        CCPoint m_alignOffset = {0.f, 0.f};   // posisi tombol relatif terhadap tombol Copy
+        float m_alignButtonScale = 1.f;
+        float m_copyBaseScale = 1.f;
+    };
+
     bool init(LevelEditorLayer* lel) {
         if (!EditorUI::init(lel)) return false;
         this->setupAlignUI();
@@ -115,6 +123,36 @@ class $modify(ObjectAlignEditorUI, EditorUI) {
         buttonMenu->setPosition({0.f, 0.f});
         buttonMenu->addChild(button);
         parent->addChild(buttonMenu, 10);
+
+        m_fields->m_alignButton = button;
+        m_fields->m_alignOffset = pos - m_copyBtn->getPosition();
+        m_fields->m_alignButtonScale = button->getScale();
+        m_fields->m_copyBaseScale = m_copyBtn->getScale();
+
+        this->schedule(schedule_selector(ObjectAlignEditorUI::syncAlignButton));
+    }
+
+    // tombol Obj Aligner ikut tampil, hilang, dan mengecil bersama tombol Copy
+    // (termasuk saat playtest, ganti tab, atau animasi sembunyi/tampil UI editor)
+    void syncAlignButton(float) {
+        auto button = m_fields->m_alignButton;
+        if (!button || !m_copyBtn) return;
+
+        const bool visible = m_copyBtn->isVisible();
+        button->setVisible(visible);
+
+        if (!visible) {
+            if (auto menu = this->getChildByID("align-menu"_spr)) {
+                menu->setVisible(false);
+            }
+            return;
+        }
+
+        const float base = m_fields->m_copyBaseScale;
+        const float ratio = base > 0.f ? m_copyBtn->getScale() / base : 1.f;
+
+        button->setScale(m_fields->m_alignButtonScale * ratio);
+        button->setPosition(m_copyBtn->getPosition() + m_fields->m_alignOffset * ratio);
     }
 
     void showUI(bool show) {

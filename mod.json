@@ -1,0 +1,39 @@
+{
+	"geode": "6.0.0",
+	"gd": {
+		"win": "2.2091",
+		"android": "2.2091",
+		"mac": "2.2091",
+		"ios": "2.2091"
+	},
+	"id": "razaksmileid.text-aligner",
+	"name": "Text Aligner",
+	"version": "v1.0.0",
+	"developer": "RazakSmileID",
+	"description": "Align selected text objects to the left, center or right in the editor.",
+	"tags": ["editor", "utility"],
+	"settings": {
+		"allow-all-objects": {
+			"type": "bool",
+			"name": "Allow all object types",
+			"description": "Also align objects that are not text objects. May behave oddly with some objects.",
+			"default": false
+		},
+		"button-x": {
+			"type": "int",
+			"name": "Button X position",
+			"description": "Horizontal position of the align buttons. Reopen the editor to apply.",
+			"default": 30,
+			"min": 0,
+			"max": 600
+		},
+		"button-y": {
+			"type": "int",
+			"name": "Button Y position",
+			"description": "Vertical position of the first align button. Reopen the editor to apply.",
+			"default": 210,
+			"min": 0,
+			"max": 320
+		}
+	}
+}

@@ -54,7 +54,6 @@ class $modify(ObjectAlignEditorUI, EditorUI) {
     struct Fields {
         CCMenuItemSpriteExtra* m_alignButton = nullptr;
         CCPoint m_alignOffset = {0.f, 0.f};   // posisi tombol relatif terhadap tombol Copy
-        float m_alignButtonScale = 1.f;
         float m_copyBaseScale = 1.f;
     };
 
@@ -86,12 +85,13 @@ class $modify(ObjectAlignEditorUI, EditorUI) {
         }
         this->addChild(menu, 100);
 
-        // tombol "Obj Aligner": ditaruh satu kolom di kiri tombol Copy dan
-        // sebaris dengan Edit Special, yaitu tepat di bawah tombol Edit Extras
+        // tombol "Obj Aligner": posisinya satu kolom di kiri tombol Copy dan
+        // sebaris dengan Edit Special, yaitu tepat di bawah tombol Edit Extras.
+        // Tombol ini sengaja TIDAK dimasukkan ke grid tombol Edit (supaya tidak
+        // mengacaukan tata letak bawaan GD), tapi ditaruh di EditorUI dan
+        // posisinya diikutkan ke tombol Copy tiap frame.
         if (!m_copyBtn || !m_pasteBtn || !m_editSpecialBtn) return;
-
-        auto parent = m_copyBtn->getParent();
-        if (!parent) return;
+        if (!m_copyBtn->getParent()) return;
 
         const float pitchX = m_pasteBtn->getPositionX() - m_copyBtn->getPositionX();
         const CCPoint pos = {
@@ -117,28 +117,32 @@ class $modify(ObjectAlignEditorUI, EditorUI) {
             sprite, this, menu_selector(ObjectAlignEditorUI::onToggleAlignMenu)
         );
         button->setID("align-button"_spr);
-        button->setPosition(pos);
 
         auto buttonMenu = CCMenu::create();
         buttonMenu->setPosition({0.f, 0.f});
         buttonMenu->addChild(button);
-        parent->addChild(buttonMenu, 10);
+        this->addChild(buttonMenu, 100);
 
         m_fields->m_alignButton = button;
         m_fields->m_alignOffset = pos - m_copyBtn->getPosition();
-        m_fields->m_alignButtonScale = button->getScale();
         m_fields->m_copyBaseScale = m_copyBtn->getScale();
 
         this->schedule(schedule_selector(ObjectAlignEditorUI::syncAlignButton));
+        this->syncAlignButton(0.f);
     }
 
-    // tombol Obj Aligner ikut tampil, hilang, dan mengecil bersama tombol Copy
-    // (termasuk saat playtest, ganti tab, atau animasi sembunyi/tampil UI editor)
+    // tombol Obj Aligner ikut tampil, hilang, bergeser, dan mengecil bersama tombol Copy
+    // (saat playtest, ganti tab, atau animasi sembunyi/tampil UI editor)
     void syncAlignButton(float) {
         auto button = m_fields->m_alignButton;
         if (!button || !m_copyBtn) return;
 
-        const bool visible = m_copyBtn->isVisible();
+        auto parent = m_copyBtn->getParent();
+
+        bool visible = parent != nullptr;
+        for (CCNode* node = m_copyBtn; node && visible; node = node->getParent()) {
+            if (!node->isVisible()) visible = false;
+        }
         button->setVisible(visible);
 
         if (!visible) {
@@ -151,8 +155,15 @@ class $modify(ObjectAlignEditorUI, EditorUI) {
         const float base = m_fields->m_copyBaseScale;
         const float ratio = base > 0.f ? m_copyBtn->getScale() / base : 1.f;
 
-        button->setScale(m_fields->m_alignButtonScale * ratio);
-        button->setPosition(m_copyBtn->getPosition() + m_fields->m_alignOffset * ratio);
+        // posisi target (di ruang tombol Copy) -> ruang EditorUI
+        const CCPoint targetInParent = m_copyBtn->getPosition() + m_fields->m_alignOffset * ratio;
+        button->setPosition(this->convertToNodeSpace(parent->convertToWorldSpace(targetInParent)));
+
+        // skala ruang tombol Copy -> ruang EditorUI
+        const CCPoint p0 = this->convertToNodeSpace(parent->convertToWorldSpace({0.f, 0.f}));
+        const CCPoint p1 = this->convertToNodeSpace(parent->convertToWorldSpace({1.f, 0.f}));
+        const float unit = p1.x - p0.x;
+        button->setScale(ratio * (unit > 0.f ? unit : 1.f));
     }
 
     void showUI(bool show) {

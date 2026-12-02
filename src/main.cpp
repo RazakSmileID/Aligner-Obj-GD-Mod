@@ -55,6 +55,9 @@ class $modify(ObjectAlignEditorUI, EditorUI) {
         CCMenuItemSpriteExtra* m_alignButton = nullptr;
         CCPoint m_alignOffset = {0.f, 0.f};   // posisi tombol relatif terhadap tombol Copy
         float m_copyBaseScale = 1.f;
+        EditorButtonSprite* m_alignSprite = nullptr;
+        bool m_alignEnabled = true;
+        float m_lastAlignScale = -1.f;
     };
 
     bool init(LevelEditorLayer* lel) {
@@ -113,6 +116,10 @@ class $modify(ObjectAlignEditorUI, EditorUI) {
             sprite->setScale(target / sprite->getContentSize().width);
         }
 
+        // supaya warna/transparansi berlaku ke seluruh isi tombol (termasuk teks)
+        sprite->setCascadeColorEnabled(true);
+        sprite->setCascadeOpacityEnabled(true);
+
         auto button = CCMenuItemSpriteExtra::create(
             sprite, this, menu_selector(ObjectAlignEditorUI::onToggleAlignMenu)
         );
@@ -124,6 +131,7 @@ class $modify(ObjectAlignEditorUI, EditorUI) {
         this->addChild(buttonMenu, 100);
 
         m_fields->m_alignButton = button;
+        m_fields->m_alignSprite = sprite;
         m_fields->m_alignOffset = pos - m_copyBtn->getPosition();
         m_fields->m_copyBaseScale = m_copyBtn->getScale();
 
@@ -152,8 +160,27 @@ class $modify(ObjectAlignEditorUI, EditorUI) {
             return;
         }
 
+        // ikut redup seperti tombol Copy (Copy redup saat tidak ada objek yang dipilih)
+        const bool enabled = m_copyBtn->isEnabled();
+        if (enabled != m_fields->m_alignEnabled) {
+            m_fields->m_alignEnabled = enabled;
+            button->setEnabled(enabled);
+            if (auto spr = m_fields->m_alignSprite) {
+                spr->setColor(enabled ? ccColor3B{255, 255, 255} : ccColor3B{110, 110, 110});
+                spr->setOpacity(enabled ? 255 : 150);
+            }
+        }
+        if (!enabled) {
+            if (auto menu = this->getChildByID("align-menu"_spr)) {
+                menu->setVisible(false);
+            }
+        }
+
+        // hanya ikut MENGECIL (animasi muncul/hilang). Saat Copy ditekan, tombol Copy
+        // membesar sebentar; itu sengaja tidak diikuti.
         const float base = m_fields->m_copyBaseScale;
-        const float ratio = base > 0.f ? m_copyBtn->getScale() / base : 1.f;
+        const float rawRatio = base > 0.f ? m_copyBtn->getScale() / base : 1.f;
+        const float ratio = std::min(1.f, rawRatio);
 
         // posisi target (di ruang tombol Copy) -> ruang EditorUI
         const CCPoint targetInParent = m_copyBtn->getPosition() + m_fields->m_alignOffset * ratio;
@@ -163,7 +190,12 @@ class $modify(ObjectAlignEditorUI, EditorUI) {
         const CCPoint p0 = this->convertToNodeSpace(parent->convertToWorldSpace({0.f, 0.f}));
         const CCPoint p1 = this->convertToNodeSpace(parent->convertToWorldSpace({1.f, 0.f}));
         const float unit = p1.x - p0.x;
-        button->setScale(ratio * (unit > 0.f ? unit : 1.f));
+        const float newScale = ratio * (unit > 0.f ? unit : 1.f);
+        // jangan timpa animasi tekan milik tombol ini kalau skalanya tidak berubah
+        if (std::abs(newScale - m_fields->m_lastAlignScale) > 0.001f) {
+            m_fields->m_lastAlignScale = newScale;
+            button->setScale(newScale);
+        }
     }
 
     void showUI(bool show) {
